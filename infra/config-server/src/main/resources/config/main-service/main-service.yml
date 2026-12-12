@@ -1,8 +1,6 @@
 server:
-  port: 8080
+  port: 0
 spring:
-  application:
-    name: ewm-main-service
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5433/ewm}
     username: ${SPRING_DATASOURCE_USERNAME:ewm}
@@ -18,4 +16,4 @@ management:
         include: health,info
 ewm:
   stats-server:
-    url: ${STATS_SERVER_URL:http://localhost:9090}
+    service-id: stats-server

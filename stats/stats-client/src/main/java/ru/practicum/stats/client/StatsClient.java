@@ -1,6 +1,8 @@
 package ru.practicum.stats.client;
 
 import org.springframework.boot.web.client.RestTemplateBuilder;
+import org.springframework.cloud.client.ServiceInstance;
+import org.springframework.cloud.client.discovery.DiscoveryClient;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
@@ -20,35 +22,59 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 public class StatsClient {
     private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
-    private final String baseUrl;
+    private final Supplier<String> baseUrl;
 
     private final RestTemplate restTemplate;
 
     public StatsClient(String baseUrl) {
-        this(baseUrl, new RestTemplateBuilder()
-                .setConnectTimeout(Duration.ofSeconds(3))
-                .setReadTimeout(Duration.ofSeconds(5))
-                .build());
+        this(baseUrl, defaultRestTemplate());
+    }
+
+    public StatsClient(DiscoveryClient discoveryClient, String serviceId) {
+        this(() -> discoveryClient.getInstances(serviceId).stream()
+                .findFirst()
+                .map(ServiceInstance::getUri)
+                .map(URI::toString)
+                .orElseThrow(() -> new StatsClientException(
+                        "Statistics service is unavailable: " + serviceId, null, null)),
+                defaultRestTemplate());
     }
 
     StatsClient(String baseUrl, RestTemplate restTemplate) {
+        this(fixedBaseUrl(baseUrl), restTemplate);
+    }
+
+    private StatsClient(Supplier<String> baseUrl, RestTemplate restTemplate) {
+        this.baseUrl = baseUrl;
+        this.restTemplate = Objects.requireNonNull(restTemplate, "restTemplate");
+    }
+
+    private static RestTemplate defaultRestTemplate() {
+        return new RestTemplateBuilder()
+                .setConnectTimeout(Duration.ofSeconds(3))
+                .setReadTimeout(Duration.ofSeconds(5))
+                .build();
+    }
+
+    private static Supplier<String> fixedBaseUrl(String baseUrl) {
         URI address = URI.create(Objects.requireNonNull(baseUrl, "baseUrl"));
         if ((!"http".equals(address.getScheme()) && !"https".equals(address.getScheme()))
                 || address.getHost() == null || address.getQuery() != null || address.getFragment() != null) {
             throw new IllegalArgumentException("baseUrl must be an absolute HTTP(S) URL without query or fragment");
         }
-        this.baseUrl = baseUrl.replaceAll("/+$", "");
-        this.restTemplate = Objects.requireNonNull(restTemplate, "restTemplate");
+        String normalized = baseUrl.replaceAll("/+$", "");
+        return () -> normalized;
     }
 
     public void saveHit(EndpointHit hit) {
         Objects.requireNonNull(hit, "hit");
         try {
-            restTemplate.postForEntity(URI.create(baseUrl + "/hit"), hit, Void.class);
+            restTemplate.postForEntity(URI.create(baseUrl.get() + "/hit"), hit, Void.class);
         } catch (RestClientException exception) {
             throw clientError(exception);
         }
@@ -60,7 +86,7 @@ public class StatsClient {
         if (start.isAfter(end)) {
             throw new IllegalArgumentException("start must not be after end");
         }
-        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(baseUrl + "/stats")
+        UriComponentsBuilder builder = UriComponentsBuilder.fromHttpUrl(baseUrl.get() + "/stats")
                 .queryParam("start", "{start}")
                 .queryParam("end", "{end}")
                 .queryParam("unique", unique);

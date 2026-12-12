@@ -1,15 +1,77 @@
+x-healthcheck: &healthcheck
+  interval: 5s
+  timeout: 3s
+  retries: 24
+
 services:
+  discovery-server:
+    build: ./infra/discovery-server
+    ports:
+      - "8761:8761"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8761/actuator/health"]
+
+  config-server:
+    build: ./infra/config-server
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+    depends_on:
+      discovery-server:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/CONFIG-SERVER | grep -q '<status>UP</status>'"]
+
   stats-server:
     build: ./stats/stats-server
-    ports:
-      - "9090:9090"
     environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
       SPRING_DATASOURCE_URL: jdbc:postgresql://stats-db:5432/stats
       SPRING_DATASOURCE_USERNAME: ${STATS_DB_USER:-stats}
       SPRING_DATASOURCE_PASSWORD: ${STATS_DB_PASSWORD:-stats}
     depends_on:
+      config-server:
+        condition: service_healthy
       stats-db:
         condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/STATS-SERVER | grep -q '<status>UP</status>'"]
+
+  main-service:
+    build: ./core/main-service
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://main-db:5432/ewm
+      SPRING_DATASOURCE_USERNAME: ${MAIN_DB_USER:-ewm}
+      SPRING_DATASOURCE_PASSWORD: ${MAIN_DB_PASSWORD:-ewm}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      main-db:
+        condition: service_healthy
+      stats-server:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/MAIN-SERVICE | grep -q '<status>UP</status>'"]
+
+  gateway-server:
+    build: ./infra/gateway-server
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+    depends_on:
+      main-service:
+        condition: service_healthy
+      stats-server:
+        condition: service_healthy
+    ports:
+      - "${MAIN_SERVICE_PORT:-8080}:8080"
+      - "9090:8080"
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8080/categories"]
 
   stats-db:
     image: postgres:16.1
@@ -20,25 +82,8 @@ services:
     volumes:
       - stats-data:/var/lib/postgresql/data
     healthcheck:
+      <<: *healthcheck
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-
-  main-service:
-    build: ./ewm-main-service
-    ports:
-      - "${MAIN_SERVICE_PORT:-8080}:8080"
-    environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://main-db:5432/ewm
-      SPRING_DATASOURCE_USERNAME: ${MAIN_DB_USER:-ewm}
-      SPRING_DATASOURCE_PASSWORD: ${MAIN_DB_PASSWORD:-ewm}
-      STATS_SERVER_URL: http://stats-server:9090
-    depends_on:
-      main-db:
-        condition: service_healthy
-      stats-server:
-        condition: service_started
 
   main-db:
     image: postgres:16.1
@@ -51,10 +96,8 @@ services:
     volumes:
       - main-data:/var/lib/postgresql/data
     healthcheck:
+      <<: *healthcheck
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
 
 volumes:
   stats-data:
