@@ -5,11 +5,11 @@ on:
 
 jobs:
   build:
-    if: github.head_ref != 'spring-cloud'
+    if: github.head_ref != 'microservices'
     uses: yandex-praktikum/java-explore-with-me-plus/.github/workflows/api-tests.yml@ci
 
-  spring-cloud:
-    if: github.head_ref == 'spring-cloud'
+  microservices:
+    if: github.head_ref == 'microservices'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,26 +18,65 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Build and test
         run: mvn -B -ntp clean verify -P check
-      - name: Start cloud services
+      - name: Start microservices
+        id: compose
         run: docker compose up --build --wait --wait-timeout 180
-      - name: Verify service discovery and API routing
+      - name: Verify service registration
         run: |
-          for app in CONFIG-SERVER MAIN-SERVICE STATS-SERVER GATEWAY-SERVER; do
+          for app in EVENT-SERVICE USER-SERVICE REQUEST-SERVICE COMMENT-SERVICE STATS-SERVER GATEWAY-SERVER; do
             curl --fail --silent --show-error --retry 12 --retry-delay 2 --retry-all-errors "http://localhost:8761/eureka/apps/$app" | grep '<status>UP</status>'
           done
-          curl --fail --silent --show-error http://localhost:8080/categories
-          curl --fail --silent --show-error 'http://localhost:8080/events'
-          curl --fail --silent --show-error --get 'http://localhost:9090/stats' \
-            --data-urlencode 'start=2000-01-01 00:00:00' \
-            --data-urlencode 'end=2100-01-01 00:00:00' \
-            --data-urlencode 'uris=/events' | jq -e 'any(.[]; .uri == "/events" and .hits > 0)'
-      - name: Run comment API collection
-        run: npx --yes newman@6.2.1 run postman/feature.json
+      - name: Run available course API collections through the gateway
+        run: |
+          tests="$RUNNER_TEMP/ewm-tests"
+          if ! git clone --depth 1 --branch main https://git.sourcecraft.dev/practicum/tests-java-explore-with-me-plus.git "$tests"; then
+            echo "::warning::Could not download the course collections. Local gateway API coverage runs in the next step."
+            exit 0
+          fi
+          for name in ewm-main-service ewm-stat-service; do
+            mapfile -t matches < <(find "$tests" -type f -name "$name.json" | sort)
+            if [[ ${#matches[@]} -ne 1 ]]; then
+              echo "::warning::Expected one $name.json, found ${#matches[@]}. Local gateway API coverage runs in the next step."
+              continue
+            fi
+            sed -E 's/(localhost|127\.0\.0\.1):9090/localhost:8080/g' "${matches[0]}" > "$RUNNER_TEMP/$name.json"
+            npx --yes newman@6.2.1 run "$RUNNER_TEMP/$name.json" --bail
+          done
+      - name: Run repository gateway API collection
+        if: ${{ !cancelled() && steps.compose.outcome == 'success' }}
+        run: npx --yes newman@6.2.1 run postman/gateway-api.json --bail
+      - name: Run comment API collection through the gateway
+        id: comments
+        if: ${{ !cancelled() && steps.compose.outcome == 'success' }}
+        run: npx --yes newman@6.2.1 run postman/feature.json --bail
+      - name: Keep event reads available as services stop
+        id: resilience
+        if: ${{ !cancelled() && steps.comments.outcome == 'success' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/resilience"
+          curl --fail --silent --show-error 'http://localhost:8080/events?rangeStart=2000-01-01%2000%3A00%3A00' > "$RUNNER_TEMP/resilience/before.json"
+          jq -e 'length > 0' "$RUNNER_TEMP/resilience/before.json"
+          for service in request-service comment-service user-service stats-server; do
+            docker compose stop "$service"
+            curl --max-time 15 --fail --silent --show-error 'http://localhost:8080/events?rangeStart=2000-01-01%2000%3A00%3A00' |
+              jq -e 'length > 0 and all(.[]; .confirmedRequests == 0)'
+          done
+      - name: Verify event service without discovery, config and gateway
+        if: ${{ !cancelled() && steps.resilience.outcome == 'success' }}
+        run: |
+          port=$(curl --fail --silent --show-error http://localhost:8761/eureka/apps/EVENT-SERVICE | sed -n 's|.*<port enabled="true">\([0-9][0-9]*\)</port>.*|\1|p' | head -n 1)
+          test -n "$port"
+          docker compose stop gateway-server config-server discovery-server
+          docker compose exec -T event-service wget -qO- "http://127.0.0.1:$port/events?rangeStart=2000-01-01%2000%3A00%3A00" |
+            jq -e 'length > 0 and all(.[]; .confirmedRequests == 0)'
       - name: Compose logs
         if: failure()
         run: docker compose logs --no-color
-      - name: Stop cloud services
+      - name: Stop microservices
         if: always()
         run: docker compose down
