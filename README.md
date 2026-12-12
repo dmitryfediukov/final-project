@@ -46,4 +46,4 @@ docker compose up -d --wait main-db
 Get-Content -Raw migration/stage-2.sql | docker compose exec -T main-db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
-GitHub Actions запускает Maven, Postman-коллекции через Gateway и проверяет чтение событий после остановки остальных бизнес-сервисов и статистики. Проверить чтение вручную можно командой `curl http://localhost:8080/events` после `docker compose stop request-service comment-service user-service stats-server`. Для проверки через HTTP оставьте Gateway и базу событий запущенными.
+GitHub Actions запускает Maven, репозиторные [Postman-проверки основных маршрутов и статистики](postman/gateway-api.json) и коллекцию комментариев через Gateway и проверяет чтение событий после остановки остальных бизнес-сервисов и статистики. Проверить чтение вручную можно командой `curl http://localhost:8080/events` после `docker compose stop request-service comment-service user-service stats-server`. Для проверки через HTTP оставьте Gateway и базу событий запущенными.

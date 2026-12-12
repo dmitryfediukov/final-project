@@ -1,0 +1,310 @@
+{
+  "info": {
+    "name": "Explore With Me — gateway and statistics",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "if (!pm.collectionVariables.get('suffix')) {",
+          "    pm.collectionVariables.set('suffix', Date.now().toString());",
+          "    const future = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 19).replace('T', ' ');",
+          "    pm.collectionVariables.set('future', future);",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Create event owner",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/admin/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"Test owner\",\"email\":\"owner-{{suffix}}@example.org\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('owner', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create participant",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/admin/users",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"Test guest\",\"email\":\"guest-{{suffix}}@example.org\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('guest', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create category",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/admin/categories",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"CI {{suffix}}\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('category', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Create event",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/users/{{owner}}/events",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"title\":\"Gateway test event\",\"annotation\":\"Annotation for the gateway smoke test\",\"description\":\"Description for the gateway smoke test\",\"category\":{{category}},\"eventDate\":\"{{future}}\",\"location\":{\"lat\":10,\"lon\":20},\"participantLimit\":1,\"requestModeration\":true}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('event', pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Publish event",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/admin/events/{{event}}",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"stateAction\":\"PUBLISH_EVENT\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Request participation",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": "{{baseUrl}}/users/{{guest}}/requests?eventId={{event}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set('request', pm.response.json().id);",
+              "pm.test('Request waits for moderation', () => pm.expect(pm.response.json().status).to.eql('PENDING'));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Confirm participation",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/users/{{owner}}/events/{{event}}/requests",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"requestIds\":[{{request}}],\"status\":\"CONFIRMED\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read event",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/events/{{event}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Participant is confirmed', () => pm.expect(pm.response.json().confirmedRequests).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read recorded view",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/stats?start=2000-01-01%2000%3A00%3A00&end=2100-01-01%2000%3A00%3A00&uris=/events/{{event}}"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Event service recorded a view', () => pm.expect(pm.response.json().some(row => row.uri === '/events/' + pm.collectionVariables.get('event') && row.hits >= 1)).to.be.true);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Record a custom hit",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": "{{baseUrl}}/hit",
+        "body": {
+          "mode": "raw",
+          "raw": "{\"app\":\"gateway-test\",\"uri\":\"/checks/{{suffix}}\",\"ip\":\"127.0.0.1\",\"timestamp\":\"2025-01-01 12:00:00\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 201', () => pm.response.to.have.status(201));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Read custom hit",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{baseUrl}}/stats?start=2025-01-01%2000%3A00%3A00&end=2025-01-02%2000%3A00%3A00&uris=/checks/{{suffix}}&unique=true"
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+              "pm.test('Exactly one unique hit', () => pm.expect(pm.response.json()[0].hits).to.eql(1));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
