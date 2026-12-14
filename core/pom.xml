@@ -10,6 +10,11 @@
     <artifactId>core</artifactId>
     <packaging>pom</packaging>
     <modules>
-        <module>main-service</module>
+        <module>core-contracts</module>
+        <module>event-service</module>
+        <module>user-service</module>
+        <module>request-service</module>
+        <module>comment-service</module>
+        <module>core-api-tests</module>
     </modules>
 </project>

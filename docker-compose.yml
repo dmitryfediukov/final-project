@@ -39,8 +39,8 @@ services:
       <<: *healthcheck
       test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/STATS-SERVER | grep -q '<status>UP</status>'"]
 
-  main-service:
-    build: ./core/main-service
+  event-service:
+    build: ./core/event-service
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
       SPRING_DATASOURCE_URL: jdbc:postgresql://main-db:5432/ewm
@@ -51,24 +51,67 @@ services:
         condition: service_healthy
       main-db:
         condition: service_healthy
-      stats-server:
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/EVENT-SERVICE | grep -q '<status>UP</status>'"]
+
+  user-service:
+    build: ./core/user-service
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://main-db:5432/ewm
+      SPRING_DATASOURCE_USERNAME: ${MAIN_DB_USER:-ewm}
+      SPRING_DATASOURCE_PASSWORD: ${MAIN_DB_PASSWORD:-ewm}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      main-db:
         condition: service_healthy
     healthcheck:
       <<: *healthcheck
-      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/MAIN-SERVICE | grep -q '<status>UP</status>'"]
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/USER-SERVICE | grep -q '<status>UP</status>'"]
+
+  request-service:
+    build: ./core/request-service
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://main-db:5432/ewm
+      SPRING_DATASOURCE_USERNAME: ${MAIN_DB_USER:-ewm}
+      SPRING_DATASOURCE_PASSWORD: ${MAIN_DB_PASSWORD:-ewm}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      main-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/REQUEST-SERVICE | grep -q '<status>UP</status>'"]
+
+  comment-service:
+    build: ./core/comment-service
+    environment:
+      EUREKA_URL: http://discovery-server:8761/eureka/
+      SPRING_DATASOURCE_URL: jdbc:postgresql://main-db:5432/ewm
+      SPRING_DATASOURCE_USERNAME: ${MAIN_DB_USER:-ewm}
+      SPRING_DATASOURCE_PASSWORD: ${MAIN_DB_PASSWORD:-ewm}
+    depends_on:
+      config-server:
+        condition: service_healthy
+      main-db:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD-SHELL", "wget -qO- http://discovery-server:8761/eureka/apps/COMMENT-SERVICE | grep -q '<status>UP</status>'"]
 
   gateway-server:
     build: ./infra/gateway-server
     environment:
       EUREKA_URL: http://discovery-server:8761/eureka/
     depends_on:
-      main-service:
-        condition: service_healthy
-      stats-server:
+      config-server:
         condition: service_healthy
     ports:
       - "${MAIN_SERVICE_PORT:-8080}:8080"
-      - "9090:8080"
     healthcheck:
       <<: *healthcheck
       test: ["CMD", "wget", "-qO", "/dev/null", "http://localhost:8080/categories"]
