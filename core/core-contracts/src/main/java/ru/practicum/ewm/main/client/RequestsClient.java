@@ -10,4 +10,7 @@ public interface RequestsClient {
 
     @GetMapping("/internal/requests/requesters/{id}/exists")
     boolean hasRequests(@PathVariable("id") long id);
+
+    @GetMapping("/internal/requests/events/{eventId}/participants/{userId}/confirmed")
+    boolean hasConfirmedRequest(@PathVariable("userId") long userId, @PathVariable("eventId") long eventId);
 }

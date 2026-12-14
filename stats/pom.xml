@@ -10,6 +10,10 @@
     <artifactId>stats</artifactId>
     <packaging>pom</packaging>
     <modules>
+        <module>stats-contracts</module>
+        <module>collector</module>
+        <module>aggregator</module>
+        <module>analyzer</module>
         <module>stats-dto</module>
         <module>stats-client</module>
         <module>stats-server</module>

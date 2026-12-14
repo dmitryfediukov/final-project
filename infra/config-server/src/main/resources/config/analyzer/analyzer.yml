@@ -1,0 +1,32 @@
+server:
+  port: 0
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+      acks: all
+      properties:
+        max.block.ms: 3000
+        delivery.timeout.ms: 5000
+        request.timeout.ms: 3000
+    consumer:
+      group-id: analyzer-v1
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      max-poll-records: 20
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.ByteArrayDeserializer
+    listener:
+      ack-mode: record
+  datasource:
+    url: ${RECOMMENDATIONS_DB_URL:jdbc:postgresql://localhost:5434/recommendations}
+    username: ${RECOMMENDATIONS_DB_USER:recommendations}
+    password: ${RECOMMENDATIONS_DB_PASSWORD:recommendations}
+  sql:
+    init:
+      mode: always
+grpc:
+  server:
+    port: 0

@@ -10,6 +10,9 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.practicum.ewm.main.client.RequestsClient;
+import ru.practicum.ewm.stats.proto.ActionTypeProto;
+import ru.practicum.ewm.stats.proto.RecommendedEventProto;
 import ru.practicum.ewm.main.dto.Dtos.*;
 import ru.practicum.ewm.main.exception.ApiException;
 import ru.practicum.ewm.main.model.*;
@@ -24,13 +27,16 @@ public class EventService {
     private final EntityResolver entities;
     private final DtoMapper mapper;
     private final EventStatisticsService statistics;
+    private final RequestsClient requestClient;
 
-    public EventService(EventRepository events, ParticipationCounts requests, EntityResolver entities, DtoMapper mapper, EventStatisticsService statistics) {
+    public EventService(EventRepository events, ParticipationCounts requests, EntityResolver entities, DtoMapper mapper,
+                        EventStatisticsService statistics, RequestsClient requestClient) {
         this.events = events;
         this.requests = requests;
         this.entities = entities;
         this.mapper = mapper;
         this.statistics = statistics;
+        this.requestClient = requestClient;
     }
 
     @Transactional
@@ -98,11 +104,11 @@ public class EventService {
         return mapper.fullDto(event);
     }
 
-    public EventFullDto getPublicEvent(long id, String ip, String app) {
+    public EventFullDto getPublicEvent(long id, long userId) {
         EventEntity event = entities.event(id);
         if (event.getState() != EventState.PUBLISHED)
             throw ApiException.notFound("Published event was not found");
-        statistics.recordHit("/events/" + id, ip, app);
+        statistics.view(userId, id);
         return mapper.fullDto(event);
     }
 
@@ -135,14 +141,13 @@ public class EventService {
     }
 
     public List<EventShortDto> searchPublicEvents(String text, List<Long> categoryIds, Boolean paid,
-            LocalDateTime rangeStart, LocalDateTime rangeEnd, boolean onlyAvailable, String sort, int from, int size,
-            String ip, String app) {
+            LocalDateTime rangeStart, LocalDateTime rangeEnd, boolean onlyAvailable, String sort, int from, int size) {
         LocalDateTime start = rangeStart == null ? LocalDateTime.now() : rangeStart;
         LocalDateTime end = rangeEnd == null ? LocalDateTime.of(9999, 12, 31, 23, 59) : rangeEnd;
         if (start.isAfter(end))
             throw ApiException.badRequest("rangeStart must not be after rangeEnd");
-        if (sort != null && !sort.equals("EVENT_DATE") && !sort.equals("VIEWS")) {
-            throw ApiException.badRequest("sort must be EVENT_DATE or VIEWS");
+        if (sort != null && !sort.equals("EVENT_DATE") && !sort.equals("VIEWS") && !sort.equals("RATING")) {
+            throw ApiException.badRequest("sort must be EVENT_DATE or RATING");
         }
         Specification<EventEntity> spec = (root, query, cb) -> cb.equal(root.get("state"), EventState.PUBLISHED);
         if (text != null && !text.isBlank()) {
@@ -156,19 +161,34 @@ public class EventService {
             spec = spec.and((r, q, cb) -> cb.equal(r.get("paid"), paid));
         spec = spec.and((r, q, cb) -> cb.between(r.get("eventDate"), start, end));
         List<EventEntity> found = events.findAll(spec);
-        Map<Long, Long> viewCounts = statistics.views(found);
+        Map<Long, Double> ratings = statistics.ratings(found);
         Map<Long, Long> confirmed = requests.forEvents(found);
         List<EventShortDto> result = found.stream().filter(e -> !onlyAvailable || e.getParticipantLimit() == 0
                 || confirmed.getOrDefault(e.getId(), 0L) < e.getParticipantLimit())
-                .map(e -> mapper.shortDto(e, confirmed.getOrDefault(e.getId(), 0L), viewCounts.getOrDefault(e.getId(), 0L)))
+                .map(e -> mapper.shortDto(e, confirmed.getOrDefault(e.getId(), 0L), ratings.getOrDefault(e.getId(), 0.0)))
                 .collect(Collectors.toCollection(ArrayList::new));
-        if ("VIEWS".equals(sort))
-            result.sort(Comparator.comparing(EventShortDto::views).reversed());
+        if ("RATING".equals(sort) || "VIEWS".equals(sort))
+            result.sort(Comparator.comparing(EventShortDto::rating).reversed());
         else
             result.sort(Comparator.comparing(EventShortDto::eventDate));
-        List<EventShortDto> page = Pagination.slice(result, from, size);
-        statistics.recordHit("/events", ip, app);
-        return page;
+        return Pagination.slice(result, from, size);
+    }
+
+    public List<EventShortDto> recommendations(long userId, int size) {
+        var ids = statistics.recommend(userId, size).stream().map(RecommendedEventProto::getEventId).toList();
+        Map<Long, EventEntity> published = events.findAllById(ids).stream()
+                .filter(event -> event.getState() == EventState.PUBLISHED && event.getEventDate().isAfter(LocalDateTime.now()))
+                .collect(Collectors.toMap(EventEntity::getId, event -> event));
+        return mapper.shortDtos(ids.stream().map(published::get).filter(java.util.Objects::nonNull).toList());
+    }
+
+    public void like(long eventId, long userId) {
+        EventEntity event = entities.event(eventId);
+        if (event.getState() != EventState.PUBLISHED || event.getEventDate().isAfter(LocalDateTime.now())
+                || !requestClient.hasConfirmedRequest(userId, eventId)) {
+            throw ApiException.badRequest("Only participants of a past event can like it");
+        }
+        statistics.send(userId, eventId, ActionTypeProto.ACTION_LIKE);
     }
 
     private void applyUpdate(EventEntity event, EventUpdate update) {

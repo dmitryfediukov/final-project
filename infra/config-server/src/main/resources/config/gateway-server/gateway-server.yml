@@ -19,7 +19,7 @@ spring:
         - id: event-service
           uri: lb://event-service
           predicates:
-            - Path=/admin/categories,/admin/categories/**,/admin/compilations,/admin/compilations/**,/admin/events,/admin/events/**,/users/{userId}/events,/users/{userId}/events/{eventId},/categories,/categories/**,/compilations,/compilations/**,/events,/events/{eventId}
+            - Path=/admin/categories,/admin/categories/**,/admin/compilations,/admin/compilations/**,/admin/events,/admin/events/**,/users/{userId}/events,/users/{userId}/events/{eventId},/categories,/categories/**,/compilations,/compilations/**,/events,/events/recommendations,/events/{eventId},/events/{eventId}/like
         - id: stats-server
           uri: lb://stats-server
           predicates:

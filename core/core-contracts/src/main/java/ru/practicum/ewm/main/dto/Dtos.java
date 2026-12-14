@@ -49,14 +49,14 @@ public final class Dtos {
 
     public record EventShortDto(String annotation, CategoryDto category, Long confirmedRequests,
             @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime eventDate, Long id, UserShortDto initiator,
-            Boolean paid, String title, Long views) {
+            Boolean paid, String title, double rating) {
     }
 
     public record EventFullDto(String annotation, CategoryDto category, Long confirmedRequests,
             @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime createdOn, String description,
             @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime eventDate, Long id, UserShortDto initiator,
             Location location, @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime publishedOn, Boolean paid,
-            Integer participantLimit, Boolean requestModeration, String state, String title, Long views) {
+            Integer participantLimit, Boolean requestModeration, String state, String title, double rating) {
     }
 
     public record CompilationRequest(List<Long> events, Boolean pinned, @NotBlank @Size(max = 50) String title) {

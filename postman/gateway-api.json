@@ -222,7 +222,12 @@
       "name": "Read event",
       "request": {
         "method": "GET",
-        "header": [],
+        "header": [
+          {
+            "key": "X-EWM-USER-ID",
+            "value": "{{guest}}"
+          }
+        ],
         "url": "{{baseUrl}}/events/{{event}}"
       },
       "event": [
@@ -232,27 +237,8 @@
             "type": "text/javascript",
             "exec": [
               "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-              "pm.test('Participant is confirmed', () => pm.expect(pm.response.json().confirmedRequests).to.eql(1));"
-            ]
-          }
-        }
-      ]
-    },
-    {
-      "name": "Read recorded view",
-      "request": {
-        "method": "GET",
-        "header": [],
-        "url": "{{baseUrl}}/stats?start=2000-01-01%2000%3A00%3A00&end=2100-01-01%2000%3A00%3A00&uris=/events/{{event}}"
-      },
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
-              "pm.test('Event service recorded a view', () => pm.expect(pm.response.json().some(row => row.uri === '/events/' + pm.collectionVariables.get('event') && row.hits >= 1)).to.be.true);"
+              "pm.test('Participant is confirmed', () => pm.expect(pm.response.json().confirmedRequests).to.eql(1));",
+              "pm.test('Event includes a numeric rating', () => pm.expect(pm.response.json().rating).to.be.a('number'));"
             ]
           }
         }

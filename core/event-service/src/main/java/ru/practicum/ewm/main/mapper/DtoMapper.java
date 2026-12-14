@@ -22,10 +22,10 @@ public class DtoMapper {
         return new CategoryDto(e.getId(), e.getName());
     }
 
-    public EventShortDto shortDto(EventEntity e, long confirmed, long views) {
+    public EventShortDto shortDto(EventEntity e, long confirmed, double rating) {
         return new EventShortDto(e.getAnnotation(), categoryDto(e.getCategory()),
                 confirmed, e.getEventDate(), e.getId(),
-                new UserShortDto(e.getInitiatorId(), e.getInitiatorName()), e.isPaid(), e.getTitle(), views);
+                new UserShortDto(e.getInitiatorId(), e.getInitiatorName()), e.isPaid(), e.getTitle(), rating);
     }
 
     public EventFullDto fullDto(EventEntity e) {
@@ -34,19 +34,19 @@ public class DtoMapper {
 
     public List<EventFullDto> fullDtos(List<EventEntity> events) {
         Map<Long, Long> counts = requests.forEvents(events);
-        Map<Long, Long> views = statistics.views(events);
+        Map<Long, Double> rating = statistics.ratings(events);
         return events.stream()
-                .map(event -> fullDto(event, counts.getOrDefault(event.getId(), 0L), views.getOrDefault(event.getId(), 0L)))
+                .map(event -> fullDto(event, counts.getOrDefault(event.getId(), 0L), rating.getOrDefault(event.getId(), 0.0)))
                 .toList();
     }
 
-    private EventFullDto fullDto(EventEntity e, long confirmed, long views) {
+    private EventFullDto fullDto(EventEntity e, long confirmed, double rating) {
         return new EventFullDto(e.getAnnotation(), categoryDto(e.getCategory()),
                 confirmed, e.getCreatedOn(),
                 e.getDescription(), e.getEventDate(), e.getId(), new UserShortDto(e.getInitiatorId(), e.getInitiatorName()),
                 new Location(e.getLat(), e.getLon()), e.getPublishedOn(), e.isPaid(), e.getParticipantLimit(),
                 e.isRequestModeration(), e.getState().name(), e.getTitle(),
-                views);
+                rating);
     }
 
     public CompilationDto compilationDto(CompilationEntity e) {
@@ -54,9 +54,9 @@ public class DtoMapper {
     }
 
     public List<EventShortDto> shortDtos(List<EventEntity> list) {
-        Map<Long, Long> viewCounts = statistics.views(list);
+        Map<Long, Double> ratings = statistics.ratings(list);
         Map<Long, Long> counts = requests.forEvents(list);
         return list.stream().map(e -> shortDto(e, counts.getOrDefault(e.getId(), 0L),
-                viewCounts.getOrDefault(e.getId(), 0L))).toList();
+                ratings.getOrDefault(e.getId(), 0.0))).toList();
     }
 }

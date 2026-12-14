@@ -23,9 +23,6 @@ management:
     web:
       exposure:
         include: health,info
-ewm:
-  stats-server:
-    service-id: stats-server
 resilience4j:
   circuitbreaker:
     instances:
@@ -38,3 +35,11 @@ resilience4j:
       requestCounts:
         max-attempts: 2
         wait-duration: 100ms
+grpc:
+  client:
+    collector:
+      address: "discovery:///collector"
+      negotiation-type: plaintext
+    analyzer:
+      address: "discovery:///analyzer"
+      negotiation-type: plaintext

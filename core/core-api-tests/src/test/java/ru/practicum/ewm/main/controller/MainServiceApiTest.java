@@ -38,9 +38,10 @@ import ru.practicum.ewm.main.repository.CompilationRepository;
 import ru.practicum.ewm.main.repository.EventRepository;
 import ru.practicum.ewm.main.repository.ParticipationRequestRepository;
 import ru.practicum.ewm.main.repository.UserRepository;
-import ru.practicum.stats.client.StatsClient;
-import ru.practicum.stats.dto.EndpointHit;
-import ru.practicum.stats.dto.ViewStats;
+import ru.practicum.stats.client.RecommendationsClient;
+import ru.practicum.stats.client.UserActionsClient;
+import ru.practicum.ewm.stats.proto.ActionTypeProto;
+import ru.practicum.ewm.stats.proto.RecommendedEventProto;
 
 @SpringBootTest(classes = ApiTestApplication.class)
 @AutoConfigureMockMvc
@@ -73,7 +74,10 @@ class MainServiceApiTest {
     private CommentRepository comments;
 
     @Autowired
-    private TestStatsClient stats;
+    private TestRecommendationsClient stats;
+
+    @Autowired
+    private TestActionsClient actions;
 
     @BeforeEach
     void clearData() {
@@ -83,7 +87,7 @@ class MainServiceApiTest {
         events.deleteAll();
         categories.deleteAll();
         users.deleteAll();
-        stats.hits.clear();
+        actions.views.clear();
         stats.readOnlyTransactions.clear();
     }
 
@@ -141,7 +145,7 @@ class MainServiceApiTest {
         JsonNode published = read("/events/" + event);
         assertThat(published.path("state").asText()).isEqualTo("PUBLISHED");
         assertThat(published.path("publishedOn").isNull()).isFalse();
-        assertThat(stats.hits).anySatisfy(hit -> assertThat(hit.getUri()).isEqualTo("/events/" + event));
+        assertThat(actions.views).contains(event);
 
         long request = create("/users/" + requester + "/requests?eventId=" + event, null).path("id").asLong();
         assertThat(read("/users/" + requester + "/requests").get(0).path("status").asText()).isEqualTo("PENDING");
@@ -273,7 +277,7 @@ class MainServiceApiTest {
     }
 
     private JsonNode read(String path) throws Exception {
-        return mapper.readTree(mockMvc.perform(get(path)).andExpect(status().isOk())
+        return mapper.readTree(mockMvc.perform(get(path).header("X-EWM-USER-ID", 1)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
     }
 
@@ -281,29 +285,34 @@ class MainServiceApiTest {
     static class StatisticsConfiguration {
         @Bean
         @Primary
-        TestStatsClient testStatsClient() {
-            return new TestStatsClient();
+        TestRecommendationsClient testRecommendationsClient() {
+            return new TestRecommendationsClient();
+        }
+
+        @Bean
+        TestActionsClient testActionsClient() {
+            return new TestActionsClient();
         }
     }
 
-    static class TestStatsClient extends StatsClient {
-        private final List<EndpointHit> hits = new ArrayList<>();
-
+    static class TestRecommendationsClient extends RecommendationsClient {
         private final List<Boolean> readOnlyTransactions = new ArrayList<>();
 
-        TestStatsClient() {
-            super("http://localhost:9090");
-        }
-
         @Override
-        public void saveHit(EndpointHit hit) {
-            hits.add(hit);
-        }
-
-        @Override
-        public List<ViewStats> getStats(LocalDateTime start, LocalDateTime end, List<String> uris, boolean unique) {
+        public List<RecommendedEventProto> interactions(List<Long> ids) {
             readOnlyTransactions.add(TransactionSynchronizationManager.isCurrentTransactionReadOnly());
             return List.of();
+        }
+    }
+
+    static class TestActionsClient extends UserActionsClient {
+        private final List<Long> views = new ArrayList<>();
+
+        @Override
+        public void send(long userId, long eventId, ActionTypeProto type) {
+            if (type == ActionTypeProto.ACTION_VIEW) {
+                views.add(eventId);
+            }
         }
     }
 }
