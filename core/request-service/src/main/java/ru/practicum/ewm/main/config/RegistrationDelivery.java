@@ -34,7 +34,7 @@ public class RegistrationDelivery {
                 collector.send(action.getUserId(), action.getEventId(), ActionTypeProto.ACTION_REGISTER, action.getOccurredAt());
                 outbox.deleteById(action.getId());
             } catch (StatusRuntimeException e) {
-                LOG.debug("Registration is queued for retry", e);
+                LOG.warn("Registration outbox entry {} is queued for retry", action.getId(), e);
                 return;
             }
         }

@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import ru.practicum.ewm.main.exception.ApiException;
@@ -21,33 +20,32 @@ import ru.practicum.stats.client.UserActionsClient;
 public class EventStatisticsService {
     private static final Logger LOG = LoggerFactory.getLogger(EventStatisticsService.class);
 
-    private final ObjectProvider<RecommendationsClient> recommendations;
-    private final ObjectProvider<UserActionsClient> actions;
+    private final RecommendationsClient recommendations;
+    private final UserActionsClient actions;
 
-    public EventStatisticsService(ObjectProvider<RecommendationsClient> recommendations,
-                                  ObjectProvider<UserActionsClient> actions) {
+    public EventStatisticsService(RecommendationsClient recommendations,
+                                  UserActionsClient actions) {
         this.recommendations = recommendations;
         this.actions = actions;
     }
 
     public Map<Long, Double> ratings(Collection<EventEntity> events) {
         List<Long> ids = events.stream().map(EventEntity::getId).distinct().toList();
-        var client = recommendations.getIfAvailable();
-        if (ids.isEmpty() || client == null) {
+        if (ids.isEmpty()) {
             return Map.of();
         }
         try {
-            return client.interactions(ids).stream().collect(
+            return recommendations.interactions(ids).stream().collect(
                     Collectors.toMap(RecommendedEventProto::getEventId, RecommendedEventProto::getScore));
         } catch (StatusRuntimeException e) {
-            LOG.debug("Event ratings are temporarily unavailable", e);
+            LOG.warn("Event ratings are temporarily unavailable", e);
             return Map.of();
         }
     }
 
     public List<RecommendedEventProto> recommend(long userId, int size) {
         try {
-            return recommendations.getObject().recommend(userId, size);
+            return recommendations.recommend(userId, size);
         } catch (StatusRuntimeException e) {
             throw unavailable("Recommendations temporarily unavailable");
         }
@@ -55,15 +53,15 @@ public class EventStatisticsService {
 
     public void view(long userId, long eventId) {
         try {
-            actions.ifAvailable(client -> client.send(userId, eventId, ActionTypeProto.ACTION_VIEW));
+            actions.send(userId, eventId, ActionTypeProto.ACTION_VIEW);
         } catch (StatusRuntimeException e) {
-            LOG.debug("View could not be recorded", e);
+            LOG.warn("View could not be recorded for event {}", eventId, e);
         }
     }
 
     public void send(long userId, long eventId, ActionTypeProto type) {
         try {
-            actions.getObject().send(userId, eventId, type);
+            actions.send(userId, eventId, type);
         } catch (StatusRuntimeException e) {
             throw unavailable("Could not record the like");
         }
