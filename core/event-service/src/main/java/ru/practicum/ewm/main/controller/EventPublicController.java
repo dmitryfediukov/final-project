@@ -1,10 +1,10 @@
 package ru.practicum.ewm.main.controller;
 
-import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import java.util.List;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
+import org.springframework.http.HttpStatus;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
@@ -55,14 +55,24 @@ public class EventPublicController {
             @RequestParam(required = false) @DateTimeFormat(pattern = DATE_PATTERN) LocalDateTime rangeStart,
             @RequestParam(required = false) @DateTimeFormat(pattern = DATE_PATTERN) LocalDateTime rangeEnd,
             @RequestParam(defaultValue = "false") boolean onlyAvailable, @RequestParam(required = false) String sort,
-            @RequestParam(defaultValue = "0") @PositiveOrZero int from, @RequestParam(defaultValue = "10") @Positive int size,
-            HttpServletRequest request) {
-        return eventService.searchPublicEvents(text, categories, paid, rangeStart, rangeEnd, onlyAvailable, sort, from, size,
-                request.getRemoteAddr(), "ewm-main-service");
+            @RequestParam(defaultValue = "0") @PositiveOrZero int from, @RequestParam(defaultValue = "10") @Positive int size) {
+        return eventService.searchPublicEvents(text, categories, paid, rangeStart, rangeEnd, onlyAvailable, sort, from, size);
     }
 
     @GetMapping("/events/{id}")
-    public EventFullDto event(@PathVariable long id, HttpServletRequest request) {
-        return eventService.getPublicEvent(id, request.getRemoteAddr(), "ewm-main-service");
+    public EventFullDto event(@PathVariable long id, @RequestHeader("X-EWM-USER-ID") @Positive long userId) {
+        return eventService.getPublicEvent(id, userId);
+    }
+
+    @GetMapping("/events/recommendations")
+    public List<EventShortDto> recommendations(@RequestHeader("X-EWM-USER-ID") @Positive long userId,
+            @RequestParam(defaultValue = "10") @Positive int size) {
+        return eventService.recommendations(userId, size);
+    }
+
+    @PutMapping("/events/{eventId}/like")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void like(@PathVariable long eventId, @RequestHeader("X-EWM-USER-ID") @Positive long userId) {
+        eventService.like(eventId, userId);
     }
 }

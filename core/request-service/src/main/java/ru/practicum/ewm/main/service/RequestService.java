@@ -19,11 +19,14 @@ public class RequestService {
     private final ParticipationRequestRepository requests;
     private final UsersClient users;
     private final EventsClient events;
+    private final RegistrationOutboxRepository outbox;
 
-    public RequestService(ParticipationRequestRepository requests, UsersClient users, EventsClient events) {
+    public RequestService(ParticipationRequestRepository requests, UsersClient users, EventsClient events,
+                          RegistrationOutboxRepository outbox) {
         this.requests = requests;
         this.users = users;
         this.events = events;
+        this.outbox = outbox;
     }
 
     @Transactional
@@ -45,7 +48,9 @@ public class RequestService {
         request.setRequesterId(requesterId);
         request.setStatus(!event.requestModeration() || event.participantLimit() == 0 ? RequestStatus.CONFIRMED
                 : RequestStatus.PENDING);
-        return requestDto(requests.save(request));
+        ParticipationRequestEntity saved = requests.save(request);
+        outbox.save(new RegistrationAction(requesterId, eventId, java.time.Instant.now()));
+        return requestDto(saved);
     }
 
     public List<RequestDto> getRequestsByRequester(long requesterId) {

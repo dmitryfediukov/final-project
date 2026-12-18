@@ -30,4 +30,9 @@ public class RequestsInternalController implements RequestsClient {
     public boolean hasRequests(long id) {
         return requests.existsByRequesterId(id);
     }
+
+    @Override
+    public boolean hasConfirmedRequest(long userId, long eventId) {
+        return requests.existsByEventIdAndRequesterIdAndStatus(eventId, userId, RequestStatus.CONFIRMED);
+    }
 }

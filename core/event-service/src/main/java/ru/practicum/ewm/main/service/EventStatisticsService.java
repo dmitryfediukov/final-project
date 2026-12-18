@@ -1,54 +1,73 @@
 package ru.practicum.ewm.main.service;
 
-import java.time.LocalDateTime;
+import io.grpc.StatusRuntimeException;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import ru.practicum.ewm.main.dto.Dtos.*;
-import ru.practicum.ewm.main.model.*;
-import ru.practicum.ewm.main.repository.*;
-import ru.practicum.stats.client.StatsClient;
-import ru.practicum.stats.client.StatsClientException;
-import ru.practicum.stats.dto.EndpointHit;
-import ru.practicum.stats.dto.ViewStats;
+import ru.practicum.ewm.main.exception.ApiException;
+import ru.practicum.ewm.main.model.EventEntity;
+import ru.practicum.ewm.stats.proto.ActionTypeProto;
+import ru.practicum.ewm.stats.proto.RecommendedEventProto;
+import ru.practicum.stats.client.RecommendationsClient;
+import ru.practicum.stats.client.UserActionsClient;
 
 @Service
 public class EventStatisticsService {
-    private final StatsClient stats;
+    private static final Logger LOG = LoggerFactory.getLogger(EventStatisticsService.class);
 
-    public EventStatisticsService(StatsClient stats) {
-        this.stats = stats;
+    private final RecommendationsClient recommendations;
+    private final UserActionsClient actions;
+
+    public EventStatisticsService(RecommendationsClient recommendations,
+                                  UserActionsClient actions) {
+        this.recommendations = recommendations;
+        this.actions = actions;
     }
 
-    public Map<Long, Long> views(Collection<EventEntity> list) {
-        if (list.isEmpty())
-            return Map.of();
-        List<String> uris = list.stream().map(e -> "/events/" + e.getId()).toList();
-        try {
-            List<ViewStats> found = stats.getStats(LocalDateTime.of(2000, 1, 1, 0, 0),
-                    LocalDateTime.now().plusSeconds(1), uris, true);
-            return found.stream()
-                    .collect(Collectors.toMap(s -> parseEventId(s.getUri()), ViewStats::getHits, (a, b) -> a));
-        } catch (StatsClientException | IllegalArgumentException e) {
+    public Map<Long, Double> ratings(Collection<EventEntity> events) {
+        List<Long> ids = events.stream().map(EventEntity::getId).distinct().toList();
+        if (ids.isEmpty()) {
             return Map.of();
         }
-    }
-
-    private Long parseEventId(String uri) {
         try {
-            return Long.parseLong(uri.substring(uri.lastIndexOf('/') + 1));
-        } catch (RuntimeException e) {
-            return -1L;
+            return recommendations.interactions(ids).stream().collect(
+                    Collectors.toMap(RecommendedEventProto::getEventId, RecommendedEventProto::getScore));
+        } catch (StatusRuntimeException e) {
+            LOG.warn("Event ratings are temporarily unavailable", e);
+            return Map.of();
         }
     }
 
-    public void recordHit(String uri, String ip, String app) {
+    public List<RecommendedEventProto> recommend(long userId, int size) {
         try {
-            stats.saveHit(new EndpointHit(null, app == null ? "ewm-main-service" : app, uri,
-                    ip == null ? "unknown" : ip, LocalDateTime.now()));
-        } catch (StatsClientException ignored) {
+            return recommendations.recommend(userId, size);
+        } catch (StatusRuntimeException e) {
+            throw unavailable("Recommendations temporarily unavailable");
         }
+    }
+
+    public void view(long userId, long eventId) {
+        try {
+            actions.send(userId, eventId, ActionTypeProto.ACTION_VIEW);
+        } catch (StatusRuntimeException e) {
+            LOG.warn("View could not be recorded for event {}", eventId, e);
+        }
+    }
+
+    public void send(long userId, long eventId, ActionTypeProto type) {
+        try {
+            actions.send(userId, eventId, type);
+        } catch (StatusRuntimeException e) {
+            throw unavailable("Could not record the like");
+        }
+    }
+
+    private ApiException unavailable(String message) {
+        return new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Service temporarily unavailable.", message);
     }
 }
